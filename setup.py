@@ -7,14 +7,14 @@ with open("requirements.txt", "r", encoding="utf-8") as fh:
     requirements = fh.read().splitlines()
 
 setup(
-    name="website-extractor",
+    name="websnap",
     version="1.0.0",
-    author="Sirio Berati",
-    author_email="your.email@example.com",  # Replace with your actual email
-    description="A tool to extract and archive entire websites with advanced rendering capabilities",
+    author="Lewis Kimaru",
+    author_email="lewiskimaru01@gmail.com", 
+    description="A Python tool that downloads and archives entire websites",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    url="https://github.com/sirioberati/website-extractor",
+    url="https://github.com/lewiskimaru/websnap",
     packages=find_packages(),
     classifiers=[
         "Programming Language :: Python :: 3",
@@ -28,7 +28,7 @@ setup(
     install_requires=requirements,
     entry_points={
         "console_scripts": [
-            "website-extractor=app:main",
+            "websnap=app:main",
         ],
     },
     include_package_data=True,

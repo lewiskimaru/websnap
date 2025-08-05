@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, send_file, jsonify, session, after_this_request
+from flask import Flask, render_template, request, send_file, jsonify, session, after_this_request, Response
 import requests
 from bs4 import BeautifulSoup
 import os
@@ -44,6 +44,191 @@ cssutils.log.setLevel(logging.CRITICAL)
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'dev_key_for_website_extractor')
+
+# Global progress tracking
+progress_data = {}
+progress_lock = threading.Lock()
+
+# Global ChromeDriver management
+chrome_driver = None
+driver_lock = threading.Lock()
+driver_last_used = 0
+DRIVER_TIMEOUT = 300  # 5 minutes timeout for idle driver
+
+def update_progress(session_id, progress, message):
+    """Update progress for a specific session"""
+    with progress_lock:
+        progress_data[session_id] = {
+            'progress': progress,
+            'message': message,
+            'timestamp': time.time()
+        }
+
+def get_progress(session_id):
+    """Get progress for a specific session"""
+    with progress_lock:
+        return progress_data.get(session_id, {'progress': 0, 'message': 'Initializing...', 'timestamp': time.time()})
+
+def get_chrome_driver():
+    """Get or create a ChromeDriver instance (singleton pattern)"""
+    global chrome_driver, driver_last_used
+
+    with driver_lock:
+        current_time = time.time()
+
+        # Check if we have a valid driver that hasn't timed out
+        if chrome_driver is not None:
+            try:
+                # Test if driver is still alive
+                chrome_driver.current_url
+
+                # Check if it's been idle too long
+                if current_time - driver_last_used > DRIVER_TIMEOUT:
+                    print("ChromeDriver has been idle too long, refreshing...")
+                    chrome_driver.quit()
+                    chrome_driver = None
+                else:
+                    print("Reusing existing ChromeDriver instance")
+                    driver_last_used = current_time
+                    return chrome_driver
+
+            except Exception as e:
+                print(f"Existing ChromeDriver is invalid: {e}")
+                chrome_driver = None
+
+        # Create new driver if needed
+        if chrome_driver is None:
+            print("Creating new ChromeDriver instance...")
+            chrome_driver = _create_chrome_driver()
+            if chrome_driver:
+                driver_last_used = current_time
+                print("✅ ChromeDriver ready for use")
+
+        return chrome_driver
+
+def _create_chrome_driver():
+    """Create a new ChromeDriver instance with all the initialization logic"""
+    print("Setting up advanced Chrome options...")
+    # Set up Chrome options with anti-detection measures and macOS compatibility
+    chrome_options = Options()
+    chrome_options.add_argument("--headless")  # Run headless
+    chrome_options.add_argument("--disable-gpu")  # Disable GPU hardware acceleration
+    chrome_options.add_argument("--no-sandbox")  # Required for running as root
+    chrome_options.add_argument("--disable-dev-shm-usage")  # Overcome limited resource problems
+    chrome_options.add_argument("--window-size=1920,1080")  # Set window size
+    chrome_options.add_argument("--disable-notifications")  # Disable notifications
+    chrome_options.add_argument("--disable-extensions")  # Disable extensions
+    chrome_options.add_argument("--disable-infobars")  # Disable infobars
+
+    # Additional options for macOS compatibility and DevToolsActivePort fix
+    chrome_options.add_argument("--disable-web-security")  # Disable web security
+    chrome_options.add_argument("--disable-features=VizDisplayCompositor")  # Fix rendering issues
+    chrome_options.add_argument("--remote-debugging-port=0")  # Use random port to avoid conflicts
+    chrome_options.add_argument("--disable-background-timer-throttling")  # Prevent throttling
+    chrome_options.add_argument("--disable-renderer-backgrounding")  # Keep renderer active
+    chrome_options.add_argument("--disable-backgrounding-occluded-windows")  # Keep windows active
+
+    # Fix DevToolsActivePort issues on macOS
+    chrome_options.add_argument("--disable-dev-tools")  # Disable dev tools
+    chrome_options.add_argument("--no-first-run")  # Skip first run setup
+    chrome_options.add_argument("--no-default-browser-check")  # Skip default browser check
+    chrome_options.add_argument("--disable-default-apps")  # Disable default apps
+    chrome_options.add_argument("--disable-popup-blocking")  # Disable popup blocking
+    chrome_options.add_argument("--disable-translate")  # Disable translate
+    chrome_options.add_argument("--disable-background-networking")  # Disable background networking
+    chrome_options.add_argument("--disable-sync")  # Disable sync
+    chrome_options.add_argument("--metrics-recording-only")  # Minimal metrics
+    chrome_options.add_argument("--safebrowsing-disable-auto-update")  # Disable safe browsing updates
+    chrome_options.add_argument("--disable-ipc-flooding-protection")  # Disable IPC flooding protection
+
+    # Set a custom user data directory to avoid conflicts
+    import tempfile
+    user_data_dir = tempfile.mkdtemp(prefix="chrome_user_data_")
+    chrome_options.add_argument(f"--user-data-dir={user_data_dir}")
+
+    # Additional stability options for macOS
+    chrome_options.add_argument("--disable-logging")  # Disable logging
+    chrome_options.add_argument("--disable-gpu-logging")  # Disable GPU logging
+    chrome_options.add_argument("--silent")  # Silent mode
+    chrome_options.add_argument("--log-level=3")  # Only fatal errors
+    chrome_options.add_argument("--disable-software-rasterizer")  # Disable software rasterizer
+    chrome_options.add_argument("--disable-background-media-suspend")  # Keep media active
+
+    # Avoid detection as a bot
+    chrome_options.add_argument("--disable-blink-features=AutomationControlled")
+    chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
+    chrome_options.add_experimental_option("useAutomationExtension", False)
+
+    # Add modern user agent to avoid detection (use macOS user agent for better compatibility)
+    import platform
+    if platform.system() == "Darwin":  # macOS
+        chrome_options.add_argument("user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
+    else:
+        chrome_options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
+
+    # Try multiple initialization methods for better macOS compatibility
+    initialization_methods = [
+        # Method 1: Use webdriver-manager with explicit cache clearing for macOS
+        lambda: _init_with_webdriver_manager(chrome_options),
+        # Method 2: Try Homebrew ChromeDriver on macOS
+        lambda: _init_with_homebrew_chromedriver(chrome_options),
+        # Method 3: Try system Chrome installation
+        lambda: _init_with_system_chrome(chrome_options),
+        # Method 4: Try without Service object (legacy method)
+        lambda: webdriver.Chrome(options=chrome_options)
+    ]
+
+    for i, init_method in enumerate(initialization_methods, 1):
+        try:
+            print(f"Trying initialization method {i}...")
+            driver = init_method()
+            if driver:
+                print(f"Successfully initialized Chrome WebDriver with method {i}")
+                return driver
+        except Exception as method_error:
+            print(f"Method {i} failed: {str(method_error)}")
+            continue
+
+    # If all methods fail
+    error_msg = "Failed to initialize Chrome WebDriver with all methods. Please ensure Chrome is installed and try: pip install --upgrade selenium webdriver-manager"
+    print(error_msg)
+    raise Exception(error_msg)
+
+def cleanup_chrome_driver():
+    """Clean up the global ChromeDriver instance"""
+    global chrome_driver
+
+    with driver_lock:
+        if chrome_driver is not None:
+            try:
+                print("Cleaning up ChromeDriver...")
+                chrome_driver.quit()
+            except Exception as e:
+                print(f"Error cleaning up ChromeDriver: {e}")
+            finally:
+                chrome_driver = None
+
+def start_driver_cleanup_thread():
+    """Start a background thread to periodically clean up idle drivers"""
+    def cleanup_idle_driver():
+        global chrome_driver, driver_last_used
+
+        while True:
+            time.sleep(60)  # Check every minute
+            current_time = time.time()
+
+            with driver_lock:
+                if chrome_driver is not None and current_time - driver_last_used > DRIVER_TIMEOUT:
+                    try:
+                        print("Cleaning up idle ChromeDriver...")
+                        chrome_driver.quit()
+                        chrome_driver = None
+                    except Exception as e:
+                        print(f"Error cleaning up idle driver: {e}")
+
+    cleanup_thread = threading.Thread(target=cleanup_idle_driver, daemon=True)
+    cleanup_thread.start()
+    print("Started ChromeDriver cleanup thread")
 
 def is_binary_content(content, asset_type):
     """Determine if content should be treated as binary or text based on asset type and content inspection"""
@@ -675,7 +860,12 @@ def extract_assets(html_content, base_url, session_obj=None, headers=None):
         if not soup or not soup.html:
             print("Warning: Could not parse HTML content properly")
             # Try with a more lenient parser
+            # Try html5lib first, fall back to html.parser if not available
+        try:
             soup = BeautifulSoup(html_content, 'html5lib')
+        except Exception:
+            print("html5lib not available, using html.parser")
+            soup = BeautifulSoup(html_content, 'html.parser')
             if not soup or not soup.html:
                 print("Error: Failed to parse HTML with both parsers")
                 return assets
@@ -1222,56 +1412,134 @@ Generated by Website Extractor
     
     return temp_zip.name
 
-def extract_with_selenium(url, timeout=30):
+def _init_with_webdriver_manager(chrome_options):
+    """Initialize Chrome WebDriver using webdriver-manager with macOS fixes"""
+    import platform
+    import subprocess
+    import stat
+
+    try:
+        # Clear webdriver-manager cache on macOS to avoid architecture issues
+        if platform.system() == "Darwin":  # macOS
+            print("Detected macOS - clearing webdriver-manager cache...")
+            import shutil
+            cache_dir = os.path.expanduser("~/.wdm")
+            if os.path.exists(cache_dir):
+                shutil.rmtree(cache_dir)
+                print("Cleared webdriver-manager cache")
+
+        # Install ChromeDriver
+        driver_path = ChromeDriverManager().install()
+        print(f"ChromeDriver installed at: {driver_path}")
+
+        # Fix permissions on macOS
+        if platform.system() == "Darwin":
+            try:
+                # Make the driver executable
+                os.chmod(driver_path, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+                print("Fixed ChromeDriver permissions for macOS")
+
+                # Remove quarantine attribute on macOS
+                subprocess.run(['xattr', '-d', 'com.apple.quarantine', driver_path],
+                             capture_output=True, check=False)
+                print("Removed quarantine attribute from ChromeDriver")
+            except Exception as perm_error:
+                print(f"Warning: Could not fix permissions: {perm_error}")
+
+        service = Service(driver_path)
+        return webdriver.Chrome(service=service, options=chrome_options)
+
+    except Exception as e:
+        print(f"webdriver-manager initialization failed: {e}")
+        raise e
+
+def _init_with_homebrew_chromedriver(chrome_options):
+    """Try to use Homebrew-installed ChromeDriver on macOS"""
+    import platform
+    import subprocess
+
+    if platform.system() != "Darwin":  # Only for macOS
+        raise Exception("Homebrew method only available on macOS")
+
+    try:
+        # Check if ChromeDriver is installed via Homebrew
+        result = subprocess.run(['which', 'chromedriver'], capture_output=True, text=True)
+        if result.returncode == 0:
+            chromedriver_path = result.stdout.strip()
+            print(f"Found Homebrew ChromeDriver at: {chromedriver_path}")
+
+            # Fix permissions
+            os.chmod(chromedriver_path, 0o755)
+
+            service = Service(chromedriver_path)
+            return webdriver.Chrome(service=service, options=chrome_options)
+        else:
+            raise Exception("ChromeDriver not found in PATH (try: brew install chromedriver)")
+
+    except Exception as e:
+        print(f"Homebrew ChromeDriver initialization failed: {e}")
+        raise e
+
+def _init_with_system_chrome(chrome_options):
+    """Try to initialize with system Chrome installation"""
+    import platform
+
+    # Common Chrome binary locations
+    chrome_paths = []
+    if platform.system() == "Darwin":  # macOS
+        chrome_paths = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium"
+        ]
+    elif platform.system() == "Linux":
+        chrome_paths = [
+            "/usr/bin/google-chrome",
+            "/usr/bin/chromium-browser",
+            "/usr/bin/chromium"
+        ]
+    elif platform.system() == "Windows":
+        chrome_paths = [
+            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+        ]
+
+    for chrome_path in chrome_paths:
+        if os.path.exists(chrome_path):
+            print(f"Found Chrome at: {chrome_path}")
+            chrome_options.binary_location = chrome_path
+            try:
+                return webdriver.Chrome(options=chrome_options)
+            except Exception as e:
+                print(f"Failed to use Chrome at {chrome_path}: {e}")
+                continue
+
+    raise Exception("No compatible Chrome installation found")
+
+def extract_with_selenium(url, session_id=None, timeout=30):
     """
     Extract rendered HTML content using Selenium with Chrome/Chromium.
     This method will execute JavaScript and capture the fully rendered page structure.
-    
+    Uses a shared ChromeDriver instance for better performance.
+
     Args:
         url: URL to fetch
+        session_id: Session ID for progress tracking
         timeout: Maximum time to wait for page to load (seconds)
-        
+
     Returns:
         tuple: (html_content, discovered_urls, None)
     """
     if not SELENIUM_AVAILABLE:
         return None, None, {"error": "Selenium is not installed. Run: pip install selenium webdriver-manager"}
-    
+
     try:
-        print("Setting up advanced Chrome options...")
-        # Set up Chrome options with anti-detection measures
-        chrome_options = Options()
-        chrome_options.add_argument("--headless")  # Run headless
-        chrome_options.add_argument("--disable-gpu")  # Disable GPU hardware acceleration
-        chrome_options.add_argument("--no-sandbox")  # Required for running as root
-        chrome_options.add_argument("--disable-dev-shm-usage")  # Overcome limited resource problems
-        chrome_options.add_argument("--window-size=1920,1080")  # Set window size
-        chrome_options.add_argument("--disable-notifications")  # Disable notifications
-        chrome_options.add_argument("--disable-extensions")  # Disable extensions
-        chrome_options.add_argument("--disable-infobars")  # Disable infobars
-        
-        # Avoid detection as a bot
-        chrome_options.add_argument("--disable-blink-features=AutomationControlled")
-        chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
-        chrome_options.add_experimental_option("useAutomationExtension", False)
-        
-        # Add modern user agent to avoid detection
-        chrome_options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
-        
-        # Initialize the Chrome driver
-        print(f"Initializing Chrome WebDriver...")
-        try:
-            service = Service(ChromeDriverManager().install())
-            driver = webdriver.Chrome(service=service, options=chrome_options)
-        except Exception as driver_error:
-            print(f"Error initializing Chrome WebDriver: {str(driver_error)}")
-            print("Trying alternative initialization method...")
-            try:
-                # Try alternative initialization without Service object
-                driver = webdriver.Chrome(options=chrome_options)
-            except Exception as alt_error:
-                print(f"Alternative initialization also failed: {str(alt_error)}")
-                return None, None, {"error": f"Failed to initialize Chrome WebDriver: {str(alt_error)}"}
+        # Get or create ChromeDriver instance
+        driver = get_chrome_driver()
+        if not driver:
+            return None, None, {"error": "Failed to get ChromeDriver instance"}
+
+        # Set page load timeout
+        driver.set_page_load_timeout(timeout)
         
         # Set page load timeout
         driver.set_page_load_timeout(timeout)
@@ -1281,6 +1549,8 @@ def extract_with_selenium(url, timeout=30):
         
         try:
             print(f"Navigating to {url}...")
+            if session_id:
+                update_progress(session_id, 20, f'Loading website: {url}...')
             driver.get(url)
             
             # Wait for page to be fully loaded
@@ -1305,6 +1575,8 @@ def extract_with_selenium(url, timeout=30):
             
             # Wait for page to be fully rendered
             print("Waiting for dynamic content to load...")
+            if session_id:
+                update_progress(session_id, 40, 'Waiting for dynamic content to load...')
             try:
                 # Wait a bit for any dynamic content to load
                 time.sleep(5)
@@ -1460,9 +1732,9 @@ def extract_with_selenium(url, timeout=30):
             print(f"Selenium error: {str(e)}")
             return None, None, {"error": f"Selenium error: {str(e)}"}
         finally:
-            # Close the browser
-            print("Closing WebDriver...")
-            driver.quit()
+            # Note: We don't quit the driver here since it's shared across requests
+            # The driver will be cleaned up automatically after timeout or on app shutdown
+            print("Selenium extraction completed (driver kept alive for reuse)")
     
     except Exception as e:
         print(f"Error setting up Selenium: {str(e)}")
@@ -1509,14 +1781,51 @@ def clear_session():
     session.clear()
     return jsonify({'message': 'Session cleared'})
 
+@app.route('/progress/<session_id>')
+def progress(session_id):
+    """Get progress for a specific session"""
+    progress_info = get_progress(session_id)
+    return jsonify(progress_info)
+
+@app.route('/driver-status')
+def driver_status():
+    """Check ChromeDriver status for debugging"""
+    global chrome_driver, driver_last_used
+
+    with driver_lock:
+        if chrome_driver is not None:
+            try:
+                # Test if driver is alive
+                current_url = chrome_driver.current_url
+                return jsonify({
+                    'status': 'ready',
+                    'message': 'ChromeDriver is pre-initialized and ready',
+                    'last_used': driver_last_used,
+                    'idle_time': time.time() - driver_last_used
+                })
+            except Exception as e:
+                return jsonify({
+                    'status': 'error',
+                    'message': f'ChromeDriver exists but not responding: {e}'
+                })
+        else:
+            return jsonify({
+                'status': 'not_initialized',
+                'message': 'ChromeDriver not yet initialized'
+            })
+
 @app.route('/extract', methods=['POST'])
 def extract():
     url = request.form.get('url')
     use_selenium = request.form.get('use_selenium') == 'true'
-    
+
     if not url:
         return jsonify({'error': 'URL is required'}), 400
-    
+
+    # Generate a unique session ID for progress tracking
+    session_id = str(uuid.uuid4())
+    update_progress(session_id, 0, 'Initializing extraction...')
+
     try:
         # Add http:// if not present
         if not url.startswith(('http://', 'https://')):
@@ -1576,10 +1885,12 @@ def extract():
         # Use Selenium for rendering if requested and available
         if use_selenium and SELENIUM_AVAILABLE:
             print("Using Selenium for advanced rendering...")
-            html_content, additional_urls, error_info = extract_with_selenium(url)
-            
+            update_progress(session_id, 10, 'Setting up advanced rendering...')
+            html_content, additional_urls, error_info = extract_with_selenium(url, session_id)
+
             if not html_content:
                 print("Selenium extraction failed, falling back to regular request")
+                update_progress(session_id, 15, 'Advanced rendering failed, using standard method...')
                 use_selenium = False
                 # Check if we have an error message
                 if error_info and isinstance(error_info, dict) and 'error' in error_info:
@@ -1591,11 +1902,12 @@ def extract():
             max_retries = 5
             retry_count = 0
             last_error = None
-            
+
             while retry_count < max_retries and not html_content:
                 try:
                     print(f"HTTP Request attempt {retry_count+1}/{max_retries} for: {url}")
                     print(f"Using User-Agent: {headers['User-Agent'][:30]}...")
+                    update_progress(session_id, 20 + (retry_count * 10), f'Fetching website content (attempt {retry_count+1})...')
                     
                     # First request to get cookies and possible redirects
                     response = session_obj.get(
@@ -1763,6 +2075,7 @@ def extract():
         # Continue with asset extraction and zip file creation
         try:
             print("\nExtracting assets...")
+            update_progress(session_id, 60, 'Extracting website assets...')
             # Extract assets from the HTML content
             assets = extract_assets(html_content, url, session_obj, headers)
             
@@ -1860,6 +2173,7 @@ def extract():
             try:
                 # Create and send zip file, passing the session and headers
                 print("\nCreating zip file...")
+                update_progress(session_id, 80, 'Creating download archive...')
                 
                 # Extract domain from URL for the filename
                 domain = urlparse(url).netloc
@@ -1916,10 +2230,12 @@ def extract():
                 response.headers['Pragma'] = 'no-cache'
                 response.headers['Expires'] = '0'
                 response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
+                response.headers['X-Session-ID'] = session_id
 
                 # Note: We're no longer using after_this_request to remove the file immediately
                 # Instead, we're using a background thread to clean up after 30 minutes
 
+                update_progress(session_id, 100, 'Download ready!')
                 return response
                 
             except Exception as e:
@@ -1943,10 +2259,76 @@ if __name__ == '__main__':
     print("="*80 + "\n")
     app.run(debug=True, threaded=True, port=5001) 
 
+def initialize_chrome_driver_on_startup():
+    """Initialize ChromeDriver when the app starts for better user experience"""
+    def init_driver():
+        if SELENIUM_AVAILABLE:
+            try:
+                print("🚀 Pre-initializing ChromeDriver for faster user experience...")
+                driver = get_chrome_driver()
+                if driver:
+                    print("✅ ChromeDriver pre-initialized successfully!")
+                    print("   First extraction request will be much faster now.")
+                else:
+                    print("⚠️  ChromeDriver pre-initialization failed, will initialize on first request")
+            except Exception as e:
+                print(f"⚠️  ChromeDriver pre-initialization failed: {e}")
+                print("   Will fall back to initializing on first request")
+        else:
+            print("ℹ️  Selenium not available, advanced rendering disabled")
+
+    # Run initialization in background thread so app starts faster
+    init_thread = threading.Thread(target=init_driver, daemon=True)
+    init_thread.start()
+    print("🔄 ChromeDriver initialization started in background...")
+
 def main():
     """Entry point for the package, to allow running as an installed package from command line"""
+    import atexit
+
+    # Register cleanup function for app shutdown
+    atexit.register(cleanup_chrome_driver)
+
+    # Start background cleanup thread
+    start_driver_cleanup_thread()
+
+    print("\n" + "="*80)
+    print("Website Extractor is starting...")
+    print("="*80)
+
+    # Pre-initialize ChromeDriver for better user experience
+    initialize_chrome_driver_on_startup()
+
     print("\n" + "="*80)
     print("Website Extractor is running!")
     print("Access it in your browser at: http://127.0.0.1:5001")
     print("="*80 + "\n")
-    app.run(debug=True, threaded=True, port=5001) 
+
+    try:
+        app.run(debug=True, threaded=True, port=5001)
+    except KeyboardInterrupt:
+        print("\nShutting down...")
+        cleanup_chrome_driver()
+    except Exception as e:
+        print(f"Error running app: {e}")
+        cleanup_chrome_driver()
+
+# Initialize ChromeDriver on module import for better user experience
+# Only do this when not in debug mode to avoid issues with reloading
+if SELENIUM_AVAILABLE and not app.debug:
+    def _startup_init():
+        try:
+            print("🔄 Starting ChromeDriver pre-initialization...")
+            driver = get_chrome_driver()
+            if driver:
+                print("✅ ChromeDriver pre-initialized successfully!")
+                print("   First extraction request will be much faster now.")
+        except Exception as e:
+            print(f"⚠️  ChromeDriver pre-initialization failed: {e}")
+
+    # Run in background thread
+    _init_thread = threading.Thread(target=_startup_init, daemon=True)
+    _init_thread.start()
+
+if __name__ == '__main__':
+    main()

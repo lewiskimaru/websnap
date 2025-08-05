@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSnap - Website Extractor</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <style>
+        .loading {
+            display: none;
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        .progress-bar {
+            transition: width 0.3s ease-in-out;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .nav-item {
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .nav-item.active {
+            background-color: #f3f4f6;
+            color: #374151;
+        }
+
+        .nav-item.active::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 3px;
+            background-color: #3b82f6;
+        }
+
+        .nav-item:hover:not(.active) {
+            background-color: #f9fafb;
+        }
+
+        .vscode-sidebar {
+            width: 240px;
+            min-height: calc(100vh - 60px);
+        }
+
+        .main-content {
+            margin-left: 240px;
+        }
+
+        .header-button {
+            transition: all 0.15s ease;
+        }
+
+        .header-button:hover {
+            background-color: rgba(0, 0, 0, 0.05);
+        }
+
+        .card {
+            transition: all 0.2s ease;
+        }
+
+        .card:hover {
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        .feature-icon {
+            transition: transform 0.2s ease;
+        }
+
+        .card:hover .feature-icon {
+            transform: translateY(-2px);
+        }
+
+        @media (max-width: 768px) {
+            .vscode-sidebar {
+                width: 100%;
+                min-height: auto;
+                position: relative;
+            }
+            
+            .main-content {
+                margin-left: 0;
+            }
+            
+            .mobile-nav {
+                display: flex;
+                overflow-x: auto;
+            }
+            
+            .desktop-nav {
+                display: none;
+            }
+        }
+
+        @media (min-width: 769px) {
+            .mobile-nav {
+                display: none;
+            }
+            
+            .desktop-nav {
+                display: block;
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50">
+    <!-- Header - VSCode inspired -->
+    <header class="bg-white border-b border-gray-200 h-15 flex items-center px-4">
+        <div class="flex items-center space-x-4">
+            <div class="flex items-center space-x-3">
+                <div class="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9v-9m0-9v9"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-semibold text-gray-900">WebSnap</h1>
+                </div>
+            </div>
+        </div>
+        
+        <div class="ml-auto flex items-center space-x-2">
+            <span class="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">v1.0.0</span>
+        </div>
+    </header>
+
+    <div class="flex">
+        <!-- Sidebar Navigation - VSCode style -->
+        <nav class="vscode-sidebar bg-white border-r border-gray-200 desktop-nav">
+            <div class="p-2">
+                <button class="nav-item active w-full text-left px-3 py-2.5 text-sm font-medium rounded-md flex items-center space-x-3" onclick="switchTab('extract')">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                    </svg>
+                    <span>Extract Website</span>
+                </button>
+                
+                <button class="nav-item w-full text-left px-3 py-2.5 text-sm font-medium text-gray-600 rounded-md flex items-center space-x-3" onclick="switchTab('features')">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+                    </svg>
+                    <span>Features</span>
+                </button>
+                
+                <button class="nav-item w-full text-left px-3 py-2.5 text-sm font-medium text-gray-600 rounded-md flex items-center space-x-3" onclick="switchTab('docs')">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                    </svg>
+                    <span>Documentation</span>
+                </button>
+            </div>
+        </nav>
+
+        <!-- Mobile Navigation -->
+        <nav class="mobile-nav bg-white border-b border-gray-200 p-2 space-x-1">
+            <button class="nav-item active px-4 py-2 text-sm font-medium rounded-md flex items-center space-x-2" onclick="switchTab('extract')">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                </svg>
+                <span>Extract</span>
+            </button>
+            
+            <button class="nav-item px-4 py-2 text-sm font-medium text-gray-600 rounded-md flex items-center space-x-2" onclick="switchTab('features')">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+                </svg>
+                <span>Features</span>
+            </button>
+            
+            <button class="nav-item px-4 py-2 text-sm font-medium text-gray-600 rounded-md flex items-center space-x-2" onclick="switchTab('docs')">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                </svg>
+                <span>Docs</span>
+            </button>
+        </nav>
+
+        <!-- Main Content -->
+        <main class="main-content flex-1 p-6">
+            <!-- Extract Tab -->
+            <div id="extract-tab" class="tab-content active">
+                <div class="max-w-2xl mx-auto">
+                    <div class="mb-8">
+                        <h2 class="text-2xl font-semibold text-gray-900 mb-2">Extract Website</h2>
+                        <p class="text-gray-600">Enter a URL to download and archive the complete website</p>
+                    </div>
+
+                    <!-- Extraction Form -->
+                    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+                        <form id="extractForm" class="space-y-5">
+                            <div>
+                                <label for="url" class="block text-sm font-medium text-gray-700 mb-2">Website URL</label>
+                                <input type="url" id="url" name="url" required
+                                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors text-sm"
+                                    placeholder="https://example.com">
+                            </div>
+
+                            <div class="bg-gray-50 rounded-lg p-4">
+                                <div class="flex items-start">
+                                    <input type="checkbox" id="use_selenium" name="use_selenium" value="true"
+                                        class="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded">
+                                    <div class="ml-3">
+                                        <label for="use_selenium" class="block text-sm font-medium text-gray-900">
+                                            Advanced Rendering
+                                        </label>
+                                        <p class="text-sm text-gray-600 mt-1">
+                                            Enable for JavaScript-heavy sites (React, Vue, Angular). Renders dynamic content
+                                            and handles lazy loading.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button type="submit"
+                                class="w-full bg-blue-600 text-white py-3 px-6 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 font-medium transition-colors text-sm">
+                                Extract Website
+                            </button>
+                        </form>
+
+                        <!-- Loading State -->
+                        <div id="loading" class="loading mt-6">
+                            <div class="bg-blue-50 rounded-lg p-6 border border-blue-200">
+                                <div class="text-center space-y-4">
+                                    <div class="flex items-center justify-center">
+                                        <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                                    </div>
+                                    <div>
+                                        <p class="text-base font-medium text-gray-900 mb-3">Extracting website...</p>
+                                        <div class="w-full bg-blue-200 rounded-full h-2">
+                                            <div id="progressBar" class="progress-bar bg-blue-600 h-2 rounded-full"
+                                                style="width: 0%"></div>
+                                        </div>
+                                        <p id="progressText" class="text-sm text-gray-600 mt-2">Initializing...</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Error State -->
+                        <div id="error" class="hidden mt-6">
+                            <div class="bg-red-50 border border-red-200 rounded-lg p-4">
+                                <div class="flex items-center">
+                                    <svg class="w-5 h-5 text-red-500 mr-3" fill="none" stroke="currentColor"
+                                        viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                                    </svg>
+                                    <div>
+                                        <h3 class="text-sm font-medium text-red-900">Extraction Failed</h3>
+                                        <p id="error-message" class="text-red-700 mt-1 text-sm"></p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Success State -->
+                        <div id="success" class="hidden mt-6">
+                            <div class="bg-green-50 border border-green-200 rounded-lg p-4">
+                                <div class="flex items-center mb-3">
+                                    <svg class="w-5 h-5 text-green-500 mr-3" fill="none" stroke="currentColor"
+                                        viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M5 13l4 4L19 7"></path>
+                                    </svg>
+                                    <h3 class="text-sm font-medium text-green-900">Website Extracted Successfully!</h3>
+                                </div>
+                                <p class="text-green-700 mb-3 text-sm">Your download should start automatically. If not, click the
+                                    button below:</p>
+                                <button id="direct-download"
+                                    class="bg-green-600 hover:bg-green-700 text-white py-2 px-4 rounded-lg font-medium flex items-center transition-colors text-sm">
+                                    <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                                    </svg>
+                                    Download ZIP File
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Features Tab -->
+            <div id="features-tab" class="tab-content">
+                <div class="max-w-5xl mx-auto">
+                    <div class="mb-10">
+                        <h2 class="text-2xl font-semibold text-gray-900 mb-2">What WebSnap Extracts</h2>
+                        <p class="text-gray-600">Complete website archiving with all assets and structure preserved</p>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mb-10">
+                        <div class="card bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+                            <div class="feature-icon w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
+                                <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path>
+                                </svg>
+                            </div>
+                            <h3 class="font-semibold text-gray-900 mb-2">HTML Structure</h3>
+                            <p class="text-gray-600 text-sm">Complete DOM structure with all elements, attributes, and semantic
+                                markup preserved</p>
+                        </div>
+
+                        <div class="card bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+                            <div class="feature-icon w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center mb-4">
+                                <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01">
+                                    </path>
+                                </svg>
+                            </div>
+                            <h3 class="font-semibold text-gray-900 mb-2">CSS Styles</h3>
+                            <p class="text-gray-600 text-sm">All stylesheets including external CSS, inline styles, and framework
+                                styles</p>
+                        </div>
+
+                        <div class="card bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+                            <div class="feature-icon w-10 h-10 bg-yellow-100 rounded-lg flex items-center justify-center mb-4">
+                                <svg class="w-5 h-5 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1">
+                                    </path>
+                                </svg>
+                            </div>
+                            <h3 class="font-semibold text-gray-900 mb-2">JavaScript</h3>
+                            <p class="text-gray-600 text-sm">All JavaScript files, inline scripts, and dynamically loaded content
+                            </p>
+                        </div>
+
+                        <div class="card bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+                            <div class="feature-icon w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center mb-4">
+                                <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z">
+                                    </path>
+                                </svg>
+                            </div>
+                            <h3 class="font-semibold text-gray-900 mb-2">Images & Media</h3>
+                            <p class="text-gray-600 text-sm">All images, videos, audio files, and multimedia content with proper
+                                organization</p>
+                        </div>
+
+                        <div class="card bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+                            <div class="feature-icon w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center mb-4">
+                                <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253">
+                                    </path>
+                                </svg>
+                            </div>
+                            <h3 class="font-semibold text-gray-900 mb-2">Fonts</h3>
+                            <p class="text-gray-600 text-sm">Web fonts, font files, and typography configurations for accurate
+                                rendering</p>
+                        </div>
+
+                        <div class="card bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+                            <div class="feature-icon w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center mb-4">
+                                <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z">
+                                    </path>
+                                </svg>
+                            </div>
+                            <h3 class="font-semibold text-gray-900 mb-2">Metadata</h3>
+                            <p class="text-gray-600 text-sm">SEO metadata, Open Graph tags, and structured data for complete context
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="bg-blue-50 rounded-lg p-6 border border-blue-200">
+                        <h3 class="text-lg font-semibold text-gray-900 mb-3">Advanced Rendering</h3>
+                        <p class="text-gray-700 mb-4 text-sm">
+                            Enable advanced rendering for modern websites built with JavaScript frameworks. This feature
+                            uses Selenium to:
+                        </p>
+                        <ul class="space-y-2 text-gray-700 text-sm">
+                            <li class="flex items-center">
+                                <svg class="w-4 h-4 text-blue-500 mr-3" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M5 13l4 4L19 7"></path>
+                                </svg>
+                                Execute JavaScript and render dynamic content
+                            </li>
+                            <li class="flex items-center">
+                                <svg class="w-4 h-4 text-blue-500 mr-3" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M5 13l4 4L19 7"></path>
+                                </svg>
+                                Handle lazy loading and infinite scroll
+                            </li>
+                            <li class="flex items-center">
+                                <svg class="w-4 h-4 text-blue-500 mr-3" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M5 13l4 4L19 7"></path>
+                                </svg>
+                                Capture single-page application (SPA) content
+                            </li>
+                            <li class="flex items-center">
+                                <svg class="w-4 h-4 text-blue-500 mr-3" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M5 13l4 4L19 7"></path>
+                                </svg>
+                                Extract React, Vue, Angular, and Next.js applications
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Documentation Tab -->
+            <div id="docs-tab" class="tab-content">
+                <div class="max-w-4xl mx-auto">
+                    <div class="mb-10">
+                        <h2 class="text-2xl font-semibold text-gray-900 mb-2">Documentation</h2>
+                        <p class="text-gray-600">Learn how to use WebSnap and understand its capabilities</p>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+                            <h3 class="text-lg font-semibold text-gray-900 mb-4">Quick Start</h3>
+                            <ol class="space-y-3 text-gray-700 text-sm">
+                                <li class="flex items-start">
+                                    <span
+                                        class="bg-blue-100 text-blue-800 text-xs font-medium px-2 py-1 rounded mr-3 mt-0.5 min-w-[20px] text-center">1</span>
+                                    Enter the website URL you want to extract
+                                </li>
+                                <li class="flex items-start">
+                                    <span
+                                        class="bg-blue-100 text-blue-800 text-xs font-medium px-2 py-1 rounded mr-3 mt-0.5 min-w-[20px] text-center">2</span>
+                                    Enable "Advanced Rendering" for JavaScript-heavy sites
+                                </li>
+                                <li class="flex items-start">
+                                    <span
+                                        class="bg-blue-100 text-blue-800 text-xs font-medium px-2 py-1 rounded mr-3 mt-0.5 min-w-[20px] text-center">3</span>
+                                    Click "Extract Website" and wait for processing
+                                </li>
+                                <li class="flex items-start">
+                                    <span
+                                        class="bg-blue-100 text-blue-800 text-xs font-medium px-2 py-1 rounded mr-3 mt-0.5 min-w-[20px] text-center">4</span>
+                                    Download the ZIP file containing the complete website
+                                </li>
+                            </ol>
+                        </div>
+
+                        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p
